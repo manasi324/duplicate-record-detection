@@ -44,21 +44,37 @@
 
 <script>
 (() => {
-    const key = `ground-truth-scroll-${{ dataset.id }}`;
     document.querySelectorAll(".ground-truth-form").forEach((form) => {
-        form.addEventListener("submit", () => {
-            sessionStorage.setItem(key, String(window.scrollY));
-        });
-    });
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
 
-    window.addEventListener("pageshow", () => {
-        const savedPosition = sessionStorage.getItem(key);
-        if (savedPosition !== null) {
-            requestAnimationFrame(() => {
-                window.scrollTo(0, Number(savedPosition));
-                sessionStorage.removeItem(key);
-            });
-        }
+            const button = event.submitter;
+            if (button) button.disabled = true;
+
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    headers: {"X-Requested-With": "XMLHttpRequest"},
+                    body: new FormData(form)
+                });
+
+                if (!response.ok) throw new Error("Ground-truth update failed");
+                const data = await response.json();
+                if (!data.success) throw new Error(data.error || "Ground-truth update failed");
+
+                const duplicate = data.label === "duplicate";
+                let badge = form.querySelector(".badge");
+                if (!badge) {
+                    badge = document.createElement("span");
+                    form.appendChild(badge);
+                }
+                badge.className = `badge ${duplicate ? "duplicate" : "unique"}`;
+                badge.textContent = duplicate ? "Duplicate" : "Not duplicate";
+            } catch (error) {
+                if (button) button.disabled = false;
+                alert("Could not save this label. Please try again.");
+            }
+        });
     });
 })();
 </script>
