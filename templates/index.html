@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Upload Dataset{% endblock %}
+{% block content %}
+<section class="hero">
+    <div>
+        <p class="eyebrow">FINAL-YEAR MINI PROJECT</p>
+        <h1>Find duplicates. Protect data quality.</h1>
+        <p>Upload student or employee records, compare matching techniques, review uncertain pairs, and export cleaned CSV data.</p>
+    </div>
+</section>
+
+<section class="grid two">
+    <article class="card">
+        <h2>Upload CSV Dataset</h2>
+        <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
+            <label for="csv_file">Choose CSV file</label>
+            <input id="csv_file" type="file" name="csv_file" accept=".csv,text/csv" required>
+            <button type="submit">Upload and configure</button>
+        </form>
+    </article>
+
+    <article class="card">
+        <h2>Recent Datasets</h2>
+        {% if datasets %}
+        <div class="dataset-list">
+            {% for dataset in datasets %}
+            <a href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">
+                <strong>{{ dataset.name }}</strong>
+                <span>{{ dataset.original_filename }}</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">No datasets uploaded yet.</p>
+        {% endif %}
+    </article>
+</section>
+{% endblock %}

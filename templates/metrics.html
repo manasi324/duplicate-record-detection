@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Experimental Results{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">EXPERIMENTAL RESULTS</p>
+        <h1>{{ dataset.name }}</h1>
+    </div>
+    <a class="button secondary" href="{{ url_for('candidates', dataset_id=dataset.id) }}">Back to review</a>
+</div>
+
+<article class="card metric-note">
+    <p><strong>Important:</strong> These provisional metrics are based on administrator decisions for detected candidate pairs. For a full research evaluation, maintain a manually labeled ground-truth set that includes true duplicates and negatives missed by the system.</p>
+</article>
+
+<section class="metric-grid">
+    <article class="metric"><span>Precision</span><strong>{{ '%.3f'|format(precision) }}</strong></article>
+    <article class="metric"><span>Recall*</span><strong>{{ '%.3f'|format(recall) }}</strong></article>
+    <article class="metric"><span>F1-Score</span><strong>{{ '%.3f'|format(f1) }}</strong></article>
+    <article class="metric"><span>Candidate Pairs</span><strong>{{ total }}</strong></article>
+</section>
+
+<section class="grid two">
+    <article class="card">
+        <h2>Review counts</h2>
+        <table>
+            <tbody>
+                <tr><th>Confirmed duplicates</th><td>{{ true_positives }}</td></tr>
+                <tr><th>Rejected candidates</th><td>{{ false_positives }}</td></tr>
+                <tr><th>Unreviewed pairs</th><td>{{ total - true_positives - false_positives }}</td></tr>
+            </tbody>
+        </table>
+    </article>
+
+    <article class="card">
+        <h2>Recommended reporting</h2>
+        <ul>
+            <li>Compare exact, normalized, fuzzy, and hybrid methods.</li>
+            <li>Test thresholds from 50% to 100%.</li>
+            <li>Report precision, recall, F1-score, and processing time.</li>
+            <li>Record false positives and false negatives.</li>
+        </ul>
+    </article>
+</section>
+{% endblock %}

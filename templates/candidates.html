@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Candidate Review{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">ADMINISTRATOR REVIEW</p>
+        <h1>{{ dataset.name }}</h1>
+    </div>
+    <div class="actions">
+        <a class="button secondary" href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">Configure</a>
+        <a class="button" href="{{ url_for('metrics', dataset_id=dataset.id) }}">View metrics</a>
+        <a class="button secondary" href="{{ url_for('export_cleaned', dataset_id=dataset.id) }}">Export cleaned CSV</a>
+    </div>
+</div>
+
+{% if candidates %}
+<div class="candidate-list">
+    {% for item in candidates %}
+    <article class="candidate">
+        <div class="record compare-left">
+            <span class="row-label">Row {{ item.left_row }}</span>
+            {% for key, value in item.left.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
+        </div>
+
+        <div class="score-panel">
+            <span class="hybrid-score">{{ item.hybrid_score|round(1) }}%</span>
+            <small>hybrid similarity</small>
+            <div class="mini-scores">
+                <span>Exact {{ item.exact_score|round(0) }}%</span>
+                <span>Norm. {{ item.normalized_score|round(0) }}%</span>
+                <span>Fuzzy {{ item.fuzzy_score|round(0) }}%</span>
+            </div>
+        </div>
+
+        <div class="record compare-right">
+            <span class="row-label">Row {{ item.right_row }}</span>
+            {% for key, value in item.right.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
+        </div>
+
+        <div class="decision">
+            {% if item.decision == 'duplicate' %}
+            <span class="badge duplicate">Duplicate</span>
+            {% elif item.decision == 'not_duplicate' %}
+            <span class="badge unique">Not duplicate</span>
+            {% else %}
+            <form action="{{ url_for('review_candidate', candidate_id=item.id, decision='duplicate') }}" method="post">
+                <button class="success-button" type="submit">Duplicate</button>
+            </form>
+            <form action="{{ url_for('review_candidate', candidate_id=item.id, decision='not_duplicate') }}" method="post">
+                <button class="danger-button" type="submit">Not duplicate</button>
+            </form>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<article class="card">
+    <h2>No candidate pairs</h2>
+    <p class="muted">Run duplicate detection or lower the similarity threshold.</p>
+</article>
+{% endif %}
+{% endblock %}
