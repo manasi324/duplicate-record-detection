@@ -43,10 +43,10 @@
             {% elif item.decision == 'not_duplicate' %}
             <span class="badge unique">Not duplicate</span>
             {% else %}
-            <form action="{{ url_for('review_candidate', candidate_id=item.id, decision='duplicate') }}" method="post">
+            <form class="candidate-review-form" action="{{ url_for('review_candidate', candidate_id=item.id, decision='duplicate') }}" method="post">
                 <button class="success-button" type="submit">Duplicate</button>
             </form>
-            <form action="{{ url_for('review_candidate', candidate_id=item.id, decision='not_duplicate') }}" method="post">
+            <form class="candidate-review-form" action="{{ url_for('review_candidate', candidate_id=item.id, decision='not_duplicate') }}" method="post">
                 <button class="danger-button" type="submit">Not duplicate</button>
             </form>
             {% endif %}
@@ -60,4 +60,26 @@
     <p class="muted">Run duplicate detection or lower the similarity threshold.</p>
 </article>
 {% endif %}
+
+<script>
+(() => {
+    const key = `candidate-review-scroll-${{ dataset.id }}`;
+
+    document.querySelectorAll(".candidate-review-form").forEach((form) => {
+        form.addEventListener("submit", () => {
+            sessionStorage.setItem(key, String(window.scrollY));
+        });
+    });
+
+    window.addEventListener("pageshow", () => {
+        const savedPosition = sessionStorage.getItem(key);
+        if (savedPosition !== null) {
+            requestAnimationFrame(() => {
+                window.scrollTo(0, Number(savedPosition));
+                sessionStorage.removeItem(key);
+            });
+        }
+    });
+})();
+</script>
 {% endblock %}
