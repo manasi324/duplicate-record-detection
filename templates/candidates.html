@@ -16,7 +16,7 @@
 {% if candidates %}
 <div class="candidate-list">
     {% for item in candidates %}
-    <article class="candidate">
+    <article class="candidate" data-candidate-id="{{ item.id }}">
         <div class="record compare-left">
             <span class="row-label">Row {{ item.left_row }}</span>
             {% for key, value in item.left.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
@@ -63,22 +63,32 @@
 
 <script>
 (() => {
-    const key = `candidate-review-scroll-${{ dataset.id }}`;
-
     document.querySelectorAll(".candidate-review-form").forEach((form) => {
-        form.addEventListener("submit", () => {
-            sessionStorage.setItem(key, String(window.scrollY));
-        });
-    });
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
 
-    window.addEventListener("pageshow", () => {
-        const savedPosition = sessionStorage.getItem(key);
-        if (savedPosition !== null) {
-            requestAnimationFrame(() => {
-                window.scrollTo(0, Number(savedPosition));
-                sessionStorage.removeItem(key);
-            });
-        }
+            const decisionBox = form.closest(".decision");
+            const button = event.submitter;
+            if (button) button.disabled = true;
+
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    headers: {"X-Requested-With": "XMLHttpRequest"}
+                });
+
+                if (!response.ok) throw new Error("Review update failed");
+                const data = await response.json();
+
+                if (data.success) {
+                    const duplicate = data.decision === "duplicate";
+                    decisionBox.innerHTML = `<span class="badge ${duplicate ? "duplicate" : "unique"}">${duplicate ? "Duplicate" : "Not duplicate"}</span>`;
+                }
+            } catch (error) {
+                if (button) button.disabled = false;
+                alert("Could not save this decision. Please try again.");
+            }
+        });
     });
 })();
 </script>
