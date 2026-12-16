@@ -2,37 +2,28 @@
 
 A Flask-based academic mini project for detecting duplicate records with exact, normalized, fuzzy, and hybrid matching techniques.
 
-## Features
-
-- CSV upload and preview
-- Automatic field identification for name, email, phone, and address
-- Exact, normalized, fuzzy, and weighted hybrid matching
-- Blocking to reduce unnecessary record comparisons
-- Administrator candidate review
-- Cleaned CSV export
-- Experimental metrics dashboard
-
 ## Setup
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+.venv\Scripts\activate
 pip install -r requirements.txt
 python app.py
 ```
 
 Open `http://127.0.0.1:5000`.
 
-## Research methodology
+## Research workflow
 
-1. Upload a labeled test dataset.
-2. Select the matching columns and technique.
-3. Run detection using several thresholds.
-4. Manually confirm or reject candidate pairs.
-5. Record precision, recall, F1-score, false positives, false negatives, and processing time.
-6. Export the approved cleaned dataset.
+1. Upload the CSV dataset.
+2. Label record pairs under **Label ground truth**.
+3. Select a matching method and threshold.
+4. Run duplicate detection.
+5. Review candidate pairs.
+6. Open the metrics page to calculate precision, recall, F1-score, and the confusion matrix.
+7. Repeat experiments and record the last run's method, threshold, and processing time.
 
-The metrics page is an initial review summary. For statistically valid recall and false-negative results, use a manually labeled ground-truth dataset that also represents pairs the matching method misses.
+Ground-truth labels must cover both duplicate and non-duplicate pairs. Metrics only calculate over labeled pairs.
 
 ## License
 

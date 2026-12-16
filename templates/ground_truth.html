@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Ground Truth Labeling{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">RESEARCH DATASET LABELING</p>
+        <h1>{{ dataset.name }}</h1>
+        <p>{{ labeled_count }} of {{ total_pairs }} pairs labeled</p>
+    </div>
+    <a class="button secondary" href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">Back to configuration</a>
+</div>
+
+<article class="card metric-note">
+    <strong>Instructions:</strong> Label every record pair as duplicate or not duplicate. These labels form the ground truth used to calculate recall and false negatives.
+</article>
+
+<div class="candidate-list">
+{% for item in items %}
+<article class="candidate">
+    <div class="record">
+        <span class="row-label">Row {{ item.left_row }}</span>
+        {% for key, value in item.left.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
+    </div>
+    <div class="record">
+        <span class="row-label">Row {{ item.right_row }}</span>
+        {% for key, value in item.right.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
+    </div>
+    <form class="decision" action="{{ url_for('save_ground_truth', dataset_id=dataset.id) }}" method="post">
+        <input type="hidden" name="left_id" value="{{ item.left_id }}">
+        <input type="hidden" name="right_id" value="{{ item.right_id }}">
+        <input type="hidden" name="offset" value="{{ offset }}">
+        <button class="success-button" type="submit" name="label" value="duplicate">Duplicate</button>
+        <button class="danger-button" type="submit" name="label" value="not_duplicate">Not duplicate</button>
+        {% if item.label %}<span class="badge {{ 'duplicate' if item.label == 'duplicate' else 'unique' }}">{{ 'Duplicate' if item.label == 'duplicate' else 'Not duplicate' }}</span>{% endif %}
+    </form>
+</article>
+{% endfor %}
+</div>
+
+<div class="pagination">
+{% if offset > 0 %}<a class="button secondary" href="{{ url_for('ground_truth', dataset_id=dataset.id, offset=offset-limit) }}">Previous 50</a>{% endif %}
+{% if offset + limit < total_pairs %}<a class="button" href="{{ url_for('ground_truth', dataset_id=dataset.id, offset=offset+limit) }}">Next 50</a>{% endif %}
+</div>
+{% endblock %}
