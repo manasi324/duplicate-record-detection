@@ -25,7 +25,7 @@
         <span class="row-label">Row {{ item.right_row }}</span>
         {% for key, value in item.right.items() %}<p><strong>{{ key }}:</strong> {{ value }}</p>{% endfor %}
     </div>
-    <form class="decision" action="{{ url_for('save_ground_truth', dataset_id=dataset.id) }}" method="post">
+    <form class="decision ground-truth-form" action="{{ url_for('save_ground_truth', dataset_id=dataset.id) }}" method="post">
         <input type="hidden" name="left_id" value="{{ item.left_id }}">
         <input type="hidden" name="right_id" value="{{ item.right_id }}">
         <input type="hidden" name="offset" value="{{ offset }}">
@@ -41,4 +41,25 @@
 {% if offset > 0 %}<a class="button secondary" href="{{ url_for('ground_truth', dataset_id=dataset.id, offset=offset-limit) }}">Previous 50</a>{% endif %}
 {% if offset + limit < total_pairs %}<a class="button" href="{{ url_for('ground_truth', dataset_id=dataset.id, offset=offset+limit) }}">Next 50</a>{% endif %}
 </div>
+
+<script>
+(() => {
+    const key = `ground-truth-scroll-${{ dataset.id }}`;
+    document.querySelectorAll(".ground-truth-form").forEach((form) => {
+        form.addEventListener("submit", () => {
+            sessionStorage.setItem(key, String(window.scrollY));
+        });
+    });
+
+    window.addEventListener("pageshow", () => {
+        const savedPosition = sessionStorage.getItem(key);
+        if (savedPosition !== null) {
+            requestAnimationFrame(() => {
+                window.scrollTo(0, Number(savedPosition));
+                sessionStorage.removeItem(key);
+            });
+        }
+    });
+})();
+</script>
 {% endblock %}
