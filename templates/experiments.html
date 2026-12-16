@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Experiment Comparison{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">RESEARCH ANALYSIS</p>
+        <h1>{{ dataset.name }}</h1>
+        <p>{{ runs|length }} recorded experiment{{ '' if runs|length == 1 else 's' }}</p>
+    </div>
+    <div class="actions">
+        <a class="button secondary" href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">Configure</a>
+        <a class="button" href="{{ url_for('export_experiments', dataset_id=dataset.id) }}">Export CSV</a>
+    </div>
+</div>
+
+{% if runs %}
+<section class="grid two">
+    <article class="card">
+        <h2>Precision, recall and F1-score</h2>
+        <canvas id="metricChart"></canvas>
+    </article>
+    <article class="card">
+        <h2>Processing time</h2>
+        <canvas id="timeChart"></canvas>
+    </article>
+</section>
+
+<article class="card table-card">
+    <h2>Experiment history</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Method</th><th>Threshold</th><th>Candidates</th><th>Precision</th>
+                    <th>Recall</th><th>F1</th><th>TP</th><th>FP</th><th>FN</th><th>TN</th>
+                    <th>Time (s)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for run in runs %}
+                <tr>
+                    <td>{{ run.method|title }}</td>
+                    <td>{{ '%.0f'|format(run.threshold) }}%</td>
+                    <td>{{ run.candidate_count }}</td>
+                    <td>{{ '%.3f'|format(run.precision) }}</td>
+                    <td>{{ '%.3f'|format(run.recall) }}</td>
+                    <td>{{ '%.3f'|format(run.f1_score) }}</td>
+                    <td>{{ run.true_positive }}</td>
+                    <td>{{ run.false_positive }}</td>
+                    <td>{{ run.false_negative }}</td>
+                    <td>{{ run.true_negative }}</td>
+                    <td>{{ '%.4f'|format(run.processing_time) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</article>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const runs = {{ runs | tojson }};
+const labels = runs.map((run) => `${run.method} @ ${run.threshold}%`).reverse();
+const metricData = runs.slice().reverse();
+
+new Chart(document.getElementById('metricChart'), {
+    type: 'bar',
+    data: {
+        labels,
+        datasets: [
+            {label: 'Precision', data: metricData.map(r => r.precision), backgroundColor: '#4f46e5'},
+            {label: 'Recall', data: metricData.map(r => r.recall), backgroundColor: '#06b6d4'},
+            {label: 'F1-score', data: metricData.map(r => r.f1_score), backgroundColor: '#10b981'}
+        ]
+    },
+    options: {responsive: true, scales: {y: {beginAtZero: true, max: 1}}}
+});
+
+new Chart(document.getElementById('timeChart'), {
+    type: 'line',
+    data: {
+        labels,
+        datasets: [{
+            label: 'Processing time (seconds)',
+            data: metricData.map(r => r.processing_time),
+            borderColor: '#f59e0b',
+            backgroundColor: 'rgba(245, 158, 11, 0.15)',
+            fill: true,
+            tension: 0.25
+        }]
+    },
+    options: {responsive: true, scales: {y: {beginAtZero: true}}}
+});
+</script>
+{% else %}
+<article class="card">
+    <h2>No experiments recorded</h2>
+    <p class="muted">Run duplicate detection after labeling ground-truth pairs. Each run will be saved automatically.</p>
+</article>
+{% endif %}
+{% endblock %}
