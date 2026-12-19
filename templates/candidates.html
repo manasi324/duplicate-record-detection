@@ -5,6 +5,7 @@
     <div>
         <p class="eyebrow">ADMINISTRATOR REVIEW</p>
         <h1>{{ dataset.name }}</h1>
+        <p>{{ candidates|length }} candidate pair{{ '' if candidates|length == 1 else 's' }} require review</p>
     </div>
     <div class="actions">
         <a class="button secondary" href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">Configure</a>

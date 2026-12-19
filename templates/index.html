@@ -3,24 +3,28 @@
 {% block content %}
 <section class="hero">
     <div>
-        <p class="eyebrow">FINAL-YEAR MINI PROJECT</p>
+        <p class="eyebrow">Duplicate record detection</p>
         <h1>Find duplicates. Protect data quality.</h1>
         <p>Upload student or employee records, compare matching techniques, review uncertain pairs, and export cleaned CSV data.</p>
     </div>
 </section>
 
 <section class="grid two">
-    <article class="card">
-        <h2>Upload CSV Dataset</h2>
+    <article class="card upload-card">
+        <p class="eyebrow">New analysis</p>
+        <h2>Upload CSV dataset</h2>
         <form action="{{ url_for('upload') }}" method="post" enctype="multipart/form-data">
-            <label for="csv_file">Choose CSV file</label>
-            <input id="csv_file" type="file" name="csv_file" accept=".csv,text/csv" required>
-            <button type="submit">Upload and configure</button>
+            <div class="form-row">
+                <label for="csv_file">Choose CSV file</label>
+                <input id="csv_file" type="file" name="csv_file" accept=".csv,text/csv" required>
+            </div>
+            <button type="submit">Upload and configure <span aria-hidden="true">&nbsp;→</span></button>
         </form>
     </article>
 
     <article class="card">
-        <h2>Recent Datasets</h2>
+        <p class="eyebrow">Workspace</p>
+        <h2>Recent datasets</h2>
         {% if datasets %}
         <div class="dataset-list">
             {% for dataset in datasets %}

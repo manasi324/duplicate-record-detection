@@ -3,20 +3,45 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Duplicate Record Detection{% endblock %}</title>
+    <title>{% block title %}Duplicate Record Detection{% endblock %} | DataClear</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <nav class="navbar">
-        <a class="brand" href="{{ url_for('index') }}">Deduplicate</a>
-        <span class="subtitle">Intelligent Duplicate Record Detection</span>
-    </nav>
+    <aside class="sidebar">
+        <a class="brand" href="{{ url_for('index') }}" aria-label="DataClear home">
+            <span class="brand-mark">DC</span>
+            <span>DataClear</span>
+        </a>
+        <nav class="side-nav" aria-label="Primary navigation">
+            <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' else '' }}">
+                <span class="nav-icon">01</span><span>Datasets</span>
+            </a>
+            {% if dataset is defined and dataset %}
+            <a href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint == 'dataset_detail' else '' }}">
+                <span class="nav-icon">02</span><span>Configure</span>
+            </a>
+            <a href="{{ url_for('candidates', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint == 'candidates' else '' }}">
+                <span class="nav-icon">03</span><span>Review</span>
+            </a>
+            <a href="{{ url_for('ground_truth', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint == 'ground_truth' else '' }}">
+                <span class="nav-icon">04</span><span>Ground truth</span>
+            </a>
+            <a href="{{ url_for('metrics', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint == 'metrics' else '' }}">
+                <span class="nav-icon">05</span><span>Results</span>
+            </a>
+            {% endif %}
+        </nav>
+        <div class="sidebar-footer">
+            <span class="status-dot"></span>
+            <div><strong>Local workspace</strong><small>Ready</small></div>
+        </div>
+    </aside>
 
-    <main class="container">
+    <main class="app-main">
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
-                    <div class="flash {{ category }}">{{ message }}</div>
+                    <div class="flash {{ category }}"><span class="flash-dot"></span>{{ message }}</div>
                 {% endfor %}
             {% endif %}
         {% endwith %}

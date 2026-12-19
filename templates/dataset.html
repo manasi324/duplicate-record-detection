@@ -1,5 +1,61 @@
-    <div class="actions">
-        <a class="button secondary" href="{{ url_for('candidates', dataset_id=dataset.id) }}">Review candidates</a>
-        <a class="button secondary" href="{{ url_for('ground_truth', dataset_id=dataset.id) }}">Label ground truth</a>
-        <a class="button" href="{{ url_for('experiments', dataset_id=dataset.id) }}">Compare experiments</a>
+{% extends "base.html" %}
+{% block title %}Dataset Configuration{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div>
+        <p class="eyebrow">Dataset configuration</p>
+        <h1>{{ dataset.name }}</h1>
+        <p>{{ record_count }} records · {{ ground_truth_count }} ground-truth labels · {{ candidate_count }} candidates</p>
     </div>
+    <div class="actions">
+        <a class="button secondary" href="{{ url_for('ground_truth', dataset_id=dataset.id) }}">Label ground truth</a>
+        <a class="button" href="{{ url_for('metrics', dataset_id=dataset.id) }}">View metrics</a>
+    </div>
+</div>
+
+<section class="grid">
+    <article class="card">
+        <p class="eyebrow">Matching setup</p>
+        <h2>Run duplicate detection</h2>
+        <form class="config-form" action="{{ url_for('detect', dataset_id=dataset.id) }}" method="post">
+            <label>Matching method
+                <select name="method">
+                    <option value="hybrid" {{ 'selected' if dataset.last_method == 'hybrid' else '' }}>Hybrid weighted similarity</option>
+                    <option value="exact" {{ 'selected' if dataset.last_method == 'exact' else '' }}>Exact matching</option>
+                    <option value="normalized" {{ 'selected' if dataset.last_method == 'normalized' else '' }}>Normalized matching</option>
+                    <option value="fuzzy" {{ 'selected' if dataset.last_method == 'fuzzy' else '' }}>Fuzzy matching</option>
+                </select>
+            </label>
+            <label>Threshold
+                <input type="number" name="threshold" min="0" max="100" step="1" value="{{ dataset.last_threshold or 80 }}" required>
+            </label>
+            <button type="submit">Run detection →</button>
+        </form>
+    </article>
+
+    <article class="card">
+        <p class="eyebrow">Detected fields</p>
+        <h2>Column mapping</h2>
+        <div class="field-grid">
+            {% for kind, column in fields.items() %}
+            <label>{{ kind|title }}<input type="text" value="{{ column or 'Not detected' }}" readonly></label>
+            {% endfor %}
+        </div>
+    </article>
+
+    <article class="card dataset-preview-table">
+        <p class="eyebrow">Data preview</p>
+        <h2>First {{ preview|length }} records</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                    {% for row in preview %}
+                    <tr>{% for column in columns %}<td>{{ row[column] }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </article>
+</section>
+{% endblock %}

@@ -5,7 +5,7 @@
     <div><p class="eyebrow">EXPERIMENTAL RESULTS</p><h1>{{ dataset.name }}</h1></div>
     <div class="actions">
         <a class="button secondary" href="{{ url_for('candidates', dataset_id=dataset.id) }}">Back to candidates</a>
-        <a class="button" href="{{ url_for('experiments', dataset_id=dataset.id) }}">Compare experiments</a>
+        <a class="button" href="{{ url_for('dataset_detail', dataset_id=dataset.id) }}">Run another experiment</a>
     </div>
 </div>
 
