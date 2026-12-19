@@ -55,7 +55,11 @@
                 const response = await fetch(form.action, {
                     method: "POST",
                     headers: {"X-Requested-With": "XMLHttpRequest"},
-                    body: new FormData(form)
+                    body: (() => {
+                        const formData = new FormData(form);
+                        if (button && button.name) formData.set(button.name, button.value);
+                        return formData;
+                    })()
                 });
 
                 if (!response.ok) throw new Error("Ground-truth update failed");
@@ -70,6 +74,7 @@
                 }
                 badge.className = `badge ${duplicate ? "duplicate" : "unique"}`;
                 badge.textContent = duplicate ? "Duplicate" : "Not duplicate";
+                if (button) button.disabled = false;
             } catch (error) {
                 if (button) button.disabled = false;
                 alert("Could not save this label. Please try again.");

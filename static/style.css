@@ -84,7 +84,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .score-panel small { color: var(--muted); }
 .mini-scores { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .mini-scores span { border-radius: 999px; background: #f3f4f7; padding: 4px 7px; color: var(--muted); font-size: 0.66rem; }
-.decision { display: grid; gap: 7px; }
+.decision { display: grid; gap: 7px; min-height: 92px; align-content: center; }
 .decision form { width: 100%; }
 .decision button { width: 100%; }
 .badge { display: block; border-radius: 999px; padding: 8px 10px; text-align: center; font-size: 0.76rem; font-weight: 850; }
@@ -118,6 +118,6 @@ tbody tr:last-child td { border-bottom: 0; }
     .grid.two, .metric-grid, .config-form, .field-grid { grid-template-columns: 1fr; }
     .page-header { flex-direction: column; }
     .candidate { grid-template-columns: 1fr; }
-    .candidate .decision { grid-column: auto; }
+    .candidate .decision { grid-column: auto; min-height: 48px; }
     .hero { min-height: 210px; padding: 28px 24px; }
 }
