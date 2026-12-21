@@ -247,7 +247,59 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(b"2 labeled record pairs", metrics.data)
         self.assertEqual(export.mimetype, "text/csv")
         self.assertIn(b"Fuzzy score", candidates.data)
-        self.assertIn(b'name_column', configuration.data)
+        self.assertIn(b'name="selected_columns"', configuration.data)
+
+    def test_detect_uses_arbitrary_selected_csv_columns(self):
+        with app_module.get_db() as db:
+            for record_id, employee_code in zip(self.record_ids, ("EMP-17", "EMP-17", "EMP-92")):
+                row = db.execute("SELECT data_json FROM records WHERE id = ?", (record_id,)).fetchone()
+                data = json.loads(row["data_json"])
+                data["employee_code"] = employee_code
+                db.execute("UPDATE records SET data_json = ? WHERE id = ?", (json.dumps(data), record_id))
+
+        configuration = self.client.get(f"/dataset/{self.dataset_id}")
+        self.assertIn(b'value="employee_code"', configuration.data)
+        response = self.client.post(
+            f"/dataset/{self.dataset_id}/detect",
+            data={
+                "method": "exact",
+                "threshold": "100",
+                "column_selection_submitted": "1",
+                "selected_columns": ["employee_code"],
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with app_module.get_db() as db:
+            run = db.execute(
+                "SELECT * FROM experiment_runs WHERE dataset_id = ? ORDER BY id DESC LIMIT 1",
+                (self.dataset_id,),
+            ).fetchone()
+            candidates = db.execute(
+                "SELECT left_record_id, right_record_id FROM candidates WHERE run_id = ?",
+                (run["id"],),
+            ).fetchall()
+        self.assertEqual(json.loads(run["field_mapping_json"])["selected_columns"], ["employee_code"])
+        self.assertEqual(
+            [(row["left_record_id"], row["right_record_id"]) for row in candidates],
+            [(self.record_ids[0], self.record_ids[1])],
+        )
+
+    def test_detection_rejects_empty_column_selection(self):
+        response = self.client.post(
+            f"/dataset/{self.dataset_id}/detect",
+            data={
+                "method": "fuzzy",
+                "threshold": "80",
+                "column_selection_submitted": "1",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        with app_module.get_db() as db:
+            count = db.execute(
+                "SELECT COUNT(*) AS count FROM experiment_runs WHERE dataset_id = ?",
+                (self.dataset_id,),
+            ).fetchone()["count"]
+        self.assertEqual(count, 0)
 
     def test_ground_truth_page_is_limited_and_labels_validate_dataset(self):
         with app_module.get_db() as db:

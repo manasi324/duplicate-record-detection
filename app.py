@@ -131,6 +131,29 @@ def infer_fields(columns):
     return {"name": name, "email": email, "phone": phone, "address": address}
 
 
+def infer_column_kind(column):
+    normalized = normalize_text(column)
+    if "name" in normalized:
+        return "name"
+    if "email" in normalized or normalized == "mail":
+        return "email"
+    if any(token in normalized for token in ("phone", "mobile", "contact")):
+        return "phone"
+    if "address" in normalized or "city" in normalized:
+        return "address"
+    return "other"
+
+
+def selected_columns(fields):
+    if isinstance(fields, dict) and isinstance(fields.get("selected_columns"), list):
+        return list(dict.fromkeys(fields["selected_columns"]))
+    if isinstance(fields, dict):
+        return list(dict.fromkeys(column for column in fields.values() if isinstance(column, str) and column))
+    if isinstance(fields, (list, tuple)):
+        return list(dict.fromkeys(column for column in fields if isinstance(column, str) and column))
+    return []
+
+
 def _present_value(value):
     if value is None or pd.isna(value):
         return ""
@@ -139,7 +162,7 @@ def _present_value(value):
 
 
 def values_for_data(data, fields):
-    return {kind: _present_value(data.get(column)) if column else "" for kind, column in fields.items()}
+    return {column: _present_value(data.get(column)) for column in selected_columns(fields)}
 
 
 def pair_scores(left_data, right_data, fields):
@@ -151,9 +174,9 @@ def pair_scores(left_data, right_data, fields):
     normalized_matches = []
     fuzzy_matches = []
 
-    for kind in ("name", "email", "phone", "address"):
-        left = left_values[kind]
-        right = right_values[kind]
+    for column in selected_columns(fields):
+        left = left_values[column]
+        right = right_values[column]
         if not left and not right:
             continue
 
@@ -166,7 +189,7 @@ def pair_scores(left_data, right_data, fields):
             float(fuzz.WRatio(normalized_left, normalized_right))
             if normalized_left and normalized_right else 0.0
         )
-        fuzzy_matches.append((float(fuzzy_score), weights[kind]))
+        fuzzy_matches.append((float(fuzzy_score), weights.get(infer_column_kind(column), 1.0)))
 
     exact_score = sum(exact_matches) / len(exact_matches) * 100 if exact_matches else 0.0
     normalized_score = sum(normalized_matches) / len(normalized_matches) * 100 if normalized_matches else 0.0
@@ -185,26 +208,30 @@ calculate_pair_scores = pair_scores
 
 def blocking_keys(data, fields):
     keys = set()
-    name = normalize_text(_present_value(data.get(fields["name"]))) if fields["name"] else ""
-    phone = "".join(character for character in _present_value(data.get(fields["phone"])) if character.isdigit()) if fields["phone"] else ""
-    email = _present_value(data.get(fields["email"])).casefold() if fields["email"] else ""
+    for column in selected_columns(fields):
+        value = _present_value(data.get(column))
+        normalized = normalize_text(value)
+        if not normalized:
+            continue
 
-    if name:
-        for token in name.split():
+        prefix = f"column:{column}:"
+        keys.add(prefix + "value:" + normalized)
+        if infer_column_kind(column) == "phone":
+            digits = "".join(character for character in value if character.isdigit())
+            if len(digits) >= 4:
+                keys.add(prefix + "phone-prefix:" + digits[:4])
+            if len(digits) >= 7:
+                keys.add(prefix + "phone-suffix:" + digits[-4:])
+            continue
+
+        for token in normalized.split():
             if len(token) < 2:
-                keys.add("name-short:" + token)
+                keys.add(prefix + "short:" + token)
             else:
-                keys.update("name-bigram:" + token[index:index + 2] for index in range(len(token) - 1))
-    if len(phone) >= 4:
-        keys.add("phone-prefix:" + phone[:4])
-        if len(phone) >= 7:
-            keys.add("phone-suffix:" + phone[-4:])
-    if email:
-        local = email.split("@", 1)[0]
-        local = normalize_text(local)
-        if local:
-            keys.add("email-local:" + local[:3])
-        keys.update("email-bigram:" + local[index:index + 2] for index in range(len(local) - 1))
+                keys.update(
+                    prefix + "bigram:" + token[index:index + 2]
+                    for index in range(len(token) - 1)
+                )
     return keys
 
 
@@ -331,14 +358,24 @@ def dataset_detail(dataset_id):
 
     first_data = json.loads(records[0]["data_json"])
     columns = list(first_data.keys())
-    fields = infer_fields(columns)
+    inferred = infer_fields(columns)
+    selected = selected_columns(inferred)
     if latest_run:
-        fields.update(json.loads(latest_run["field_mapping_json"]))
+        saved_mapping = json.loads(latest_run["field_mapping_json"])
+        if "selected_columns" in saved_mapping:
+            selected = [column for column in saved_mapping["selected_columns"] if column in columns]
+        else:
+            selected = [column for column in saved_mapping.values() if column in columns]
+    if not selected:
+        selected = columns
     preview = [json.loads(record["data_json"]) for record in records[:10]]
 
-    return render_template("dataset.html", dataset=dataset, columns=columns, fields=fields,
+    return render_template(
+        "dataset.html", dataset=dataset, columns=columns,
+        column_kinds={column: infer_column_kind(column) for column in columns},
                            preview=preview, record_count=len(records), candidate_count=candidate_count,
-                           ground_truth_count=ground_truth_count)
+        ground_truth_count=ground_truth_count, selected_columns=selected,
+    )
 
 
 @app.route("/dataset/<int:dataset_id>/detect", methods=["POST"])
@@ -373,11 +410,31 @@ def detect(dataset_id):
         return redirect(url_for("dataset_detail", dataset_id=dataset_id))
 
     columns = list(json.loads(records[0]["data_json"]).keys())
-    fields = infer_fields(columns)
-    for kind in ("name", "email", "phone", "address"):
-        posted_column = request.form.get(f"{kind}_column")
-        if posted_column is not None:
-            fields[kind] = posted_column if posted_column in columns else None
+    requested_columns = request.form.getlist("selected_columns")
+    if "column_selection_submitted" in request.form:
+        selected = list(dict.fromkeys(column for column in requested_columns if column in columns))
+    elif any(f"{kind}_column" in request.form for kind in ("name", "email", "phone", "address")):
+        legacy_fields = infer_fields(columns)
+        for kind in ("name", "email", "phone", "address"):
+            posted_column = request.form.get(f"{kind}_column")
+            if posted_column is not None:
+                legacy_fields[kind] = posted_column if posted_column in columns else None
+        selected = selected_columns(legacy_fields)
+    else:
+        selected = selected_columns(infer_fields(columns))
+        if not selected:
+            selected = columns
+
+    if not selected:
+        flash("Select at least one column to compare.", "error")
+        return redirect(url_for("dataset_detail", dataset_id=dataset_id))
+    fields = {
+        **{
+            kind: column if column in selected else None
+            for kind, column in infer_fields(columns).items()
+        },
+        "selected_columns": selected,
+    }
 
     started = time.perf_counter()
     data_by_id = {
@@ -650,9 +707,12 @@ def experiments(dataset_id):
     for run in runs:
         run_data = dict(run)
         field_mapping = json.loads(run["field_mapping_json"])
-        run_data["field_mapping_label"] = ", ".join(
-            f"{kind}: {column}" for kind, column in field_mapping.items() if column
-        ) or "No fields selected"
+        if isinstance(field_mapping.get("selected_columns"), list):
+            run_data["field_mapping_label"] = ", ".join(field_mapping["selected_columns"]) or "No fields selected"
+        else:
+            run_data["field_mapping_label"] = ", ".join(
+                f"{kind}: {column}" for kind, column in field_mapping.items() if column
+            ) or "No fields selected"
         precision = _metric(run, "true_positive", "false_positive")
         recall = _metric(run, "true_positive", "false_negative", denominator_is_positives=True)
         run_data["precision"] = precision

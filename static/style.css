@@ -75,6 +75,19 @@ tbody tr:last-child td { border-bottom: 0; }
 .config-form label { display: grid; gap: 8px; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
 .field-grid label { display: grid; gap: 7px; color: var(--muted); font-size: 0.76rem; font-weight: 750; }
+.column-picker { grid-column: 1 / -1; }
+.column-picker-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin: 8px 0 14px; }
+.column-picker-header h3 { margin: 0; font-size: 0.95rem; }
+.column-picker-header p { margin: 5px 0 0; font-size: 0.8rem; }
+.column-picker-actions { display: flex; gap: 8px; }
+.column-picker-actions .button { min-height: 34px; padding: 7px 10px; font-size: 0.76rem; }
+.column-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 9px; margin-bottom: 16px; }
+.column-option { display: flex !important; align-items: center; gap: 10px !important; min-width: 0; min-height: 58px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; }
+.column-option:has(input:checked) { border-color: #b7b0ef; background: #f8f7ff; }
+.column-option input { width: 16px; height: 16px; flex: 0 0 auto; accent-color: var(--primary); }
+.column-option-copy { display: grid; min-width: 0; gap: 3px; }
+.column-option-copy strong { overflow: hidden; color: var(--ink); font-size: 0.82rem; text-overflow: ellipsis; white-space: nowrap; }
+.column-option-copy small { color: var(--muted); font-size: 0.68rem; font-weight: 600; }
 .candidate-list { display: grid; gap: 12px; }
 .candidate { display: grid; grid-template-columns: minmax(180px,1fr) 150px minmax(180px,1fr) 130px; align-items: center; gap: 14px; padding: 18px; background: white; border: 1px solid var(--line); border-radius: 12px; }
 .record { min-width: 0; }

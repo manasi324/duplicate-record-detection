@@ -19,6 +19,7 @@
         <p class="eyebrow">Matching setup</p>
         <h2>Run duplicate detection</h2>
         <form class="config-form" action="{{ url_for('detect', dataset_id=dataset.id) }}" method="post">
+            <input type="hidden" name="column_selection_submitted" value="1">
             <div class="field-grid">
                 <label>Matching method
                     <select name="method">
@@ -31,16 +32,29 @@
                 <label>Threshold
                     <input type="number" name="threshold" min="0" max="100" step="1" value="{{ dataset.last_threshold or 80 }}" required>
                 </label>
-                {% for kind, selected_column in fields.items() %}
-                <label>{{ kind|title }} column
-                    <select name="{{ kind }}_column">
-                        <option value="">Do not use</option>
-                        {% for column in columns %}
-                        <option value="{{ column }}" {{ 'selected' if selected_column == column else '' }}>{{ column }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                {% endfor %}
+            </div>
+            <div class="column-picker">
+                <div class="column-picker-header">
+                    <div>
+                        <h3>Columns to compare</h3>
+                        <p class="muted">Detected {{ columns|length }} columns in this file. Select the fields that help identify the same record.</p>
+                    </div>
+                    <div class="column-picker-actions">
+                        <button class="button secondary" type="button" data-select-columns="all">Select all</button>
+                        <button class="button secondary" type="button" data-select-columns="none">Clear</button>
+                    </div>
+                </div>
+                <div class="column-grid">
+                    {% for column in columns %}
+                    <label class="column-option">
+                        <input type="checkbox" name="selected_columns" value="{{ column }}" {{ 'checked' if column in selected_columns else '' }}>
+                        <span class="column-option-copy">
+                            <strong>{{ column }}</strong>
+                            <small>{{ column_kinds[column]|title }} field</small>
+                        </span>
+                    </label>
+                    {% endfor %}
+                </div>
             </div>
             <button type="submit">Run detection →</button>
         </form>
@@ -61,4 +75,14 @@
         </div>
     </article>
 </section>
+<script>
+document.querySelectorAll("[data-select-columns]").forEach((button) => {
+    button.addEventListener("click", () => {
+        const checked = button.dataset.selectColumns === "all";
+        document.querySelectorAll('input[name="selected_columns"]').forEach((checkbox) => {
+            checkbox.checked = checked;
+        });
+    });
+});
+</script>
 {% endblock %}

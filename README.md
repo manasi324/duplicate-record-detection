@@ -22,7 +22,7 @@ python app.py
 
 ## Matching and evaluation
 
-Exact and normalized matching compare equality; fuzzy matching averages per-field RapidFuzz similarities, while hybrid matching weights those similarities by field importance. Missing values are excluded as values (and never converted to the text `"None"`). The configuration page lets you select or disable the columns used for each field.
+Exact and normalized matching compare equality; fuzzy matching averages per-column RapidFuzz similarities, while hybrid matching weights recognized name, email, phone, and address fields and gives other selected columns equal weight. Missing values are excluded as values (and never converted to the text `"None"`). Any column in the uploaded CSV can be selected or disabled.
 
 Blocking takes the union of name n-grams, email-local-part keys, and phone prefix/suffix keys. This avoids comparing every possible pair, but blocking can still miss duplicates. Candidate recall reports the fraction of labeled duplicate pairs present before the matching threshold is applied.
 
@@ -31,7 +31,7 @@ Evaluation metrics use the labeled record pairs only. Predictions for unlabeled 
 ## Research workflow
 
 1. Upload the CSV dataset.
-2. Select or adjust the field-to-column mapping.
+2. The configuration page detects every CSV header and shows it as a selectable column. Common identity columns are preselected when recognized; otherwise all columns are selected by default. Choose the fields that should be compared.
 3. Label the same record-pair evaluation set under **Label ground truth**.
 4. Run duplicate detection.
 5. Review candidate pairs.
