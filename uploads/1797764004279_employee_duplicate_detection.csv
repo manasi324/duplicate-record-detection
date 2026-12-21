@@ -1,0 +1,36 @@
+id_number,name,place,email,salary,post,degree
+EMP001,Priya Sharma,Mumbai,priya.sharma@example.com,650000,Software Engineer,B.Tech Computer Science
+EMP002,Rahul Verma,Pune,rahul.verma@example.com,720000,Data Analyst,M.Sc Statistics
+EMP003,Anita Sharma,Delhi,anita.sharma@example.com,580000,HR Executive,BBA
+EMP004,Amit Kumar,Jaipur,amit.kumar@example.com,540000,Accountant,B.Com
+EMP005,Neha Singh,Lucknow,neha.singh@example.com,610000,Web Developer,BCA
+EMP006,Arjun Mehta,Bengaluru,arjun.mehta@example.com,900000,Senior Software Engineer,MCA
+EMP007,Sara Khan,Hyderabad,sara.khan@example.com,680000,UI UX Designer,B.Des
+EMP008,Vikram Patel,Ahmedabad,vikram.patel@example.com,750000,Project Manager,MBA
+EMP009,Riya Gupta,Kolkata,riya.gupta@example.com,625000,QA Engineer,B.Tech Information Technology
+EMP010,Manish Yadav,Indore,manish.yadav@example.com,500000,Support Executive,B.Sc Computer Science
+EMP011,  PRIYA  SHARMA  ,Mumbai, PRIYA.SHARMA@example.com ,"₹ 6,50,000",SWE,B.Tech (CSE)
+EMP012,Rahul Verma,PUNE,rahul.verma@example.com,7.2 LPA,Data Analyst,M.Sc.
+EMP013,Anita Sharma,New Delhi,anita.sharma@example.com,580000,HR Exec.,B.B.A.
+EMP014,Amit Kumr,Jaipur,amit.kumar@example.com,540000,Acct.,B.Com.
+EMP015,Neha Singh ,Lucknow,neha.singh@example.com,610000,Web Dev.,B.C.A.
+EMP016,Arjun Mehta,Bangalore,arjun.mehta@example.com,900000, Sr. Software Engineer ,M.C.A.
+EMP017,Sara Khan,Hyderabad,sara.khan@example.com,680000,UI/UX Designer,BDes
+EMP018,Vikram Patel,Ahmedabad,vikram.patel@example.com,"₹7,50,000",PM,MBA
+EMP019,Riya Gupta,Kolkata,riya.gupta@example.com,625000,Quality Assurance Engineer,B.Tech (IT)
+EMP020,Manish Yadav,Indore,manish.yadav@example.com,500000,Customer Support Exec.,B.Sc. CS
+EMP021,Neha Sinha,Patna,neha.sinha@example.com,640000,Database Administrator,MCA
+EMP022,Amita Kumar,Chandigarh,amita.kumar@example.com,560000,Marketing Executive,MBA
+EMP023,Rahul Malhotra,Chennai,rahul.malhotra@example.com,810000,Network Engineer,B.E. Electronics
+EMP024,Anita Verma,Bhopal,anita.verma@example.com,590000,Teacher,M.A. English
+EMP025,  SARA KHAN,Hyderabad,sara.khan@example.com,680000,Designer,Bachelor of Design
+EMP026,Devendra Joshi,Surat,dev.joshi@example.com,,Account Assistant,B.Com
+EMP027,Kavita Rao,Nagpur,,470000,Office Assistant,B.A.
+EMP028,Sameer Ali,Kanpur,sameer.ali@example.com,,Sales Executive,BBA
+EMP029,Meera Nair,Kochi,meera.nair@example.com,730000,,M.Sc Computer Science
+EMP030,Rahul Malhotra,Chennai,RAHUL.MALHOTRA@example.com,"8,10,000",Network Eng.,B.E. (Electronics)
+EMP031,Prriya Sharma,Mumbai,priya.sharma@example.com,650000,Software Eng.,B.Tech CS
+EMP032,NEHA SINGH,LUCKNOW,NEHA.SINGH@EXAMPLE.COM,610000,WEB DEVELOPER,BCA
+EMP033,Anita Sharmma,Delhi,anita.sharma2@example.com,580000,HR Executive,BBA
+EMP034,Karan Desai,Vadodara,karan.desai@example.com,620000,Frontend Developer,BCA
+EMP035,  Karan Desai , Vadodara ,karan.desai@example.com,"₹6,20,000",Front-end Dev.,Bachelor of Computer Applications

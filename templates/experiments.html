@@ -14,6 +14,11 @@
 </div>
 
 {% if runs %}
+<article class="card metric-note">
+    <p>Each run stores its method, threshold, column mapping, blocking candidates, and metrics as measured at run time.
+        Scores use only that run's labeled pairs; unlabeled predictions are excluded. Candidate recall is the fraction
+        of labeled duplicate pairs present in the blocking candidates before the similarity threshold is applied.</p>
+</article>
 <section class="grid two">
     <article class="card">
         <h2>Precision, recall and F1-score</h2>
@@ -31,7 +36,8 @@
         <table>
             <thead>
                 <tr>
-                    <th>Method</th><th>Threshold</th><th>Candidates</th><th>Precision</th>
+                    <th>Method</th><th>Threshold</th><th>Columns</th><th>Candidates</th><th>Blocking pairs</th>
+                    <th>Labeled pairs</th><th>Candidate recall</th><th>Precision</th>
                     <th>Recall</th><th>F1</th><th>TP</th><th>FP</th><th>FN</th><th>TN</th>
                     <th>Time (s)</th>
                 </tr>
@@ -41,7 +47,11 @@
                 <tr>
                     <td>{{ run.method|title }}</td>
                     <td>{{ '%.0f'|format(run.threshold) }}%</td>
+                    <td>{{ run.field_mapping_label }}</td>
                     <td>{{ run.candidate_count }}</td>
+                    <td>{{ run.blocking_pair_count }}</td>
+                    <td>{{ run.labeled_count }}</td>
+                    <td>{{ '%.3f'|format(run.candidate_recall) if run.candidate_recall is not none else 'N/A' }}</td>
                     <td>{{ '%.3f'|format(run.precision) }}</td>
                     <td>{{ '%.3f'|format(run.recall) }}</td>
                     <td>{{ '%.3f'|format(run.f1_score) }}</td>
@@ -95,7 +105,7 @@ new Chart(document.getElementById('timeChart'), {
 {% else %}
 <article class="card">
     <h2>No experiments recorded</h2>
-    <p class="muted">Run duplicate detection after labeling ground-truth pairs. Each run will be saved automatically.</p>
+    <p class="muted">Run duplicate detection after selecting your columns. Each run and its evaluation snapshot will be saved automatically.</p>
 </article>
 {% endif %}
 {% endblock %}

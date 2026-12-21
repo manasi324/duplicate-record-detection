@@ -29,6 +29,9 @@
             <a href="{{ url_for('metrics', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint == 'metrics' else '' }}">
                 <span class="nav-icon">05</span><span>Results</span>
             </a>
+            <a href="{{ url_for('experiments', dataset_id=dataset.id) }}" class="{{ 'active' if request.endpoint in ('experiments', 'export_experiments') else '' }}">
+                <span class="nav-icon">06</span><span>Experiments</span>
+            </a>
             {% endif %}
         </nav>
         <div class="sidebar-footer">

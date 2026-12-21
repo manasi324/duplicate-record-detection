@@ -10,14 +10,19 @@
 </div>
 
 <article class="card metric-note">
-    <p><strong>Ground truth:</strong> {{ labeled_count }} pairs labeled. {% if not labeled_count %}Create labels before interpreting these metrics.{% else %}Predicted candidate pairs: {{ candidate_count }}.{% endif %}</p>
+    <p>
+        <strong>Evaluation set:</strong> metrics use only the {{ evaluation.labeled_count }} labeled record pairs.
+        Predictions for unlabeled pairs are excluded from precision and recall. Candidate recall measures
+        the share of labeled duplicate pairs included in the blocking candidates.
+        {% if not evaluation.labeled_count %} Add labels before interpreting these metrics.{% endif %}
+    </p>
 </article>
 
 <section class="metric-grid">
-    <article class="metric"><span>Precision</span><strong>{{ '%.3f'|format(precision) }}</strong></article>
-    <article class="metric"><span>Recall</span><strong>{{ '%.3f'|format(recall) }}</strong></article>
-    <article class="metric"><span>F1-Score</span><strong>{{ '%.3f'|format(f1) }}</strong></article>
-    <article class="metric"><span>Processing Time</span><strong>{{ '%.4f'|format(dataset.last_processing_time or 0) }} s</strong></article>
+    <article class="metric"><span>Precision (labeled predictions)</span><strong>{{ '%.3f'|format(evaluation.precision) }}</strong></article>
+    <article class="metric"><span>Recall</span><strong>{{ '%.3f'|format(evaluation.recall) }}</strong></article>
+    <article class="metric"><span>F1-Score</span><strong>{{ '%.3f'|format(evaluation.f1_score) }}</strong></article>
+    <article class="metric"><span>Candidate recall</span><strong>{{ '%.3f'|format(evaluation.candidate_recall) if evaluation.candidate_recall is not none else 'N/A' }}</strong></article>
 </section>
 
 <section class="grid two">
@@ -25,10 +30,10 @@
         <h2>Confusion Matrix</h2>
         <table>
             <tbody>
-                <tr><th>True Positives</th><td>{{ true_positive }}</td></tr>
-                <tr><th>False Positives</th><td>{{ false_positive }}</td></tr>
-                <tr><th>False Negatives</th><td>{{ false_negative }}</td></tr>
-                <tr><th>True Negatives</th><td>{{ true_negative }}</td></tr>
+                <tr><th>True Positives</th><td>{{ evaluation.true_positive }}</td></tr>
+                <tr><th>False Positives</th><td>{{ evaluation.false_positive }}</td></tr>
+                <tr><th>False Negatives</th><td>{{ evaluation.false_negative }}</td></tr>
+                <tr><th>True Negatives</th><td>{{ evaluation.true_negative }}</td></tr>
             </tbody>
         </table>
     </article>
@@ -36,11 +41,17 @@
         <h2>Last Run</h2>
         <table>
             <tbody>
-                <tr><th>Method</th><td>{{ dataset.last_method or 'Not run' }}</td></tr>
-                <tr><th>Threshold</th><td>{{ dataset.last_threshold or '-' }}%</td></tr>
+                <tr><th>Method</th><td>{{ run.method if run else 'Not run' }}</td></tr>
+                <tr><th>Threshold</th><td>{{ run.threshold if run else '-' }}%</td></tr>
                 <tr><th>Candidate pairs</th><td>{{ candidate_count }}</td></tr>
+                <tr><th>Labeled pairs at run time</th><td>{{ evaluation.labeled_count }}</td></tr>
+                <tr><th>Blocking pairs</th><td>{{ run.blocking_pair_count if run else 0 }}</td></tr>
+                <tr><th>Processing time</th><td>{{ '%.4f'|format(run.processing_time) if run else '0.0000' }} s</td></tr>
             </tbody>
         </table>
     </article>
 </section>
+<div class="actions">
+    <a class="button secondary" href="{{ url_for('experiments', dataset_id=dataset.id) }}">View experiment history</a>
+</div>
 {% endblock %}

@@ -13,17 +13,36 @@ python app.py
 
 Open `http://127.0.0.1:5000`.
 
+Set a private, random secret key before starting the app. In PowerShell, for example:
+
+```powershell
+$env:SECRET_KEY = "replace-with-a-random-secret"
+python app.py
+```
+
+## Matching and evaluation
+
+Exact and normalized matching compare equality; fuzzy matching averages per-field RapidFuzz similarities, while hybrid matching weights those similarities by field importance. Missing values are excluded as values (and never converted to the text `"None"`). The configuration page lets you select or disable the columns used for each field.
+
+Blocking takes the union of name n-grams, email-local-part keys, and phone prefix/suffix keys. This avoids comparing every possible pair, but blocking can still miss duplicates. Candidate recall reports the fraction of labeled duplicate pairs present before the matching threshold is applied.
+
+Evaluation metrics use the labeled record pairs only. Predictions for unlabeled pairs are excluded from precision and recall, and each run records how many pairs were labeled. Label the same evaluation set before running methods you intend to compare; the experiment history and CSV export preserve each run's method, threshold, mapping, metrics, and processing time.
+
 ## Research workflow
 
 1. Upload the CSV dataset.
-2. Label record pairs under **Label ground truth**.
-3. Select a matching method and threshold.
+2. Select or adjust the field-to-column mapping.
+3. Label the same record-pair evaluation set under **Label ground truth**.
 4. Run duplicate detection.
 5. Review candidate pairs.
 6. Open the metrics page to calculate precision, recall, F1-score, and the confusion matrix.
-7. Repeat experiments and record the last run's method, threshold, and processing time.
+7. Compare saved runs under **Experiment history** or export them as CSV.
 
-Ground-truth labels must cover both duplicate and non-duplicate pairs. Metrics only calculate over labeled pairs.
+Ground-truth pairs are paginated in groups of 50. Keep both duplicate and non-duplicate labels in the evaluation set for meaningful precision and recall.
+
+## Deployment note
+
+Debug mode is disabled and the app requires `SECRET_KEY` when started directly. The app is still intended for local/research use: authentication and CSRF protection are not implemented. Before public hosting, add both, and define an upload retention/deletion policy. Uploaded CSV copies remain in `uploads/`, in addition to the records stored in SQLite.
 
 ## License
 

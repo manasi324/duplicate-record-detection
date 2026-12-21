@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 
 import pandas as pd
@@ -18,14 +19,22 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "development-only-key")
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 
 
+@contextmanager
 def get_db():
     connection = sqlite3.connect(DATABASE)
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def init_db():
@@ -38,7 +47,8 @@ def init_db():
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             last_method TEXT,
             last_threshold REAL,
-            last_processing_time REAL
+            last_processing_time REAL,
+            last_run_id INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS records (
@@ -54,6 +64,7 @@ def init_db():
             dataset_id INTEGER NOT NULL,
             left_record_id INTEGER NOT NULL,
             right_record_id INTEGER NOT NULL,
+            run_id INTEGER,
             exact_score REAL NOT NULL,
             normalized_score REAL NOT NULL,
             fuzzy_score REAL NOT NULL,
@@ -71,11 +82,39 @@ def init_db():
             UNIQUE(dataset_id, left_record_id, right_record_id),
             FOREIGN KEY(dataset_id) REFERENCES datasets(id)
         );
+
+        CREATE TABLE IF NOT EXISTS experiment_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dataset_id INTEGER NOT NULL,
+            method TEXT NOT NULL,
+            threshold REAL NOT NULL,
+            field_mapping_json TEXT NOT NULL,
+            processing_time REAL NOT NULL,
+            candidate_count INTEGER NOT NULL,
+            blocking_pair_count INTEGER NOT NULL,
+            labeled_count INTEGER NOT NULL,
+            true_positive INTEGER NOT NULL,
+            false_positive INTEGER NOT NULL,
+            false_negative INTEGER NOT NULL,
+            true_negative INTEGER NOT NULL,
+            candidate_recall REAL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(dataset_id) REFERENCES datasets(id)
+        );
         """)
+        dataset_columns = {row["name"] for row in db.execute("PRAGMA table_info(datasets)")}
+        if "last_run_id" not in dataset_columns:
+            db.execute("ALTER TABLE datasets ADD COLUMN last_run_id INTEGER")
+
+        candidate_columns = {row["name"] for row in db.execute("PRAGMA table_info(candidates)")}
+        if "run_id" not in candidate_columns:
+            db.execute("ALTER TABLE candidates ADD COLUMN run_id INTEGER")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_candidates_run ON candidates(run_id)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_experiment_runs_dataset ON experiment_runs(dataset_id, id)")
 
 
 def normalize_text(value):
-    if value is None:
+    if value is None or pd.isna(value):
         return ""
     text = unicodedata.normalize("NFKD", str(value))
     text = "".join(character for character in text if not unicodedata.combining(character))
@@ -92,8 +131,15 @@ def infer_fields(columns):
     return {"name": name, "email": email, "phone": phone, "address": address}
 
 
+def _present_value(value):
+    if value is None or pd.isna(value):
+        return ""
+    text = str(value).strip()
+    return "" if not text else text
+
+
 def values_for_data(data, fields):
-    return {kind: str(data.get(column, "")) if column else "" for kind, column in fields.items()}
+    return {kind: _present_value(data.get(column)) if column else "" for kind, column in fields.items()}
 
 
 def pair_scores(left_data, right_data, fields):
@@ -112,36 +158,106 @@ def pair_scores(left_data, right_data, fields):
             continue
 
         exact_matches.append(1 if left and left == right else 0)
-        normalized_left = normalize_text(left)
-        normalized_right = normalize_text(right)
+        normalized_left = normalize_text(left) if left else ""
+        normalized_right = normalize_text(right) if right else ""
         normalized_matches.append(1 if normalized_left and normalized_left == normalized_right else 0)
 
-        fuzzy_score = 100.0 if normalized_left == normalized_right else (fuzz.WRatio(normalized_left, normalized_right) if normalized_left and normalized_right else 0.0)
+        fuzzy_score = (
+            float(fuzz.WRatio(normalized_left, normalized_right))
+            if normalized_left and normalized_right else 0.0
+        )
         fuzzy_matches.append((float(fuzzy_score), weights[kind]))
 
     exact_score = sum(exact_matches) / len(exact_matches) * 100 if exact_matches else 0.0
     normalized_score = sum(normalized_matches) / len(normalized_matches) * 100 if normalized_matches else 0.0
+    fuzzy_score = sum(score for score, _ in fuzzy_matches) / len(fuzzy_matches) if fuzzy_matches else 0.0
     weight_total = sum(weight for _, weight in fuzzy_matches)
-    fuzzy_score = sum(score * weight for score, weight in fuzzy_matches) / weight_total if weight_total else 0.0
+    hybrid_score = (
+        sum(score * weight for score, weight in fuzzy_matches) / weight_total
+        if weight_total else 0.0
+    )
 
-    return exact_score, normalized_score, fuzzy_score, fuzzy_score
+    return exact_score, normalized_score, fuzzy_score, hybrid_score
 
 
 calculate_pair_scores = pair_scores
 
 
-def blocking_key(data, fields):
-    name = normalize_text(str(data.get(fields["name"], ""))) if fields["name"] else ""
-    phone = normalize_text(str(data.get(fields["phone"], ""))) if fields["phone"] else ""
-    email = normalize_text(str(data.get(fields["email"], ""))) if fields["email"] else ""
+def blocking_keys(data, fields):
+    keys = set()
+    name = normalize_text(_present_value(data.get(fields["name"]))) if fields["name"] else ""
+    phone = "".join(character for character in _present_value(data.get(fields["phone"])) if character.isdigit()) if fields["phone"] else ""
+    email = _present_value(data.get(fields["email"])).casefold() if fields["email"] else ""
 
-    if phone:
-        return "phone:" + phone[:4]
     if name:
-        return "name:" + name[0]
+        for token in name.split():
+            if len(token) < 2:
+                keys.add("name-short:" + token)
+            else:
+                keys.update("name-bigram:" + token[index:index + 2] for index in range(len(token) - 1))
+    if len(phone) >= 4:
+        keys.add("phone-prefix:" + phone[:4])
+        if len(phone) >= 7:
+            keys.add("phone-suffix:" + phone[-4:])
     if email:
-        return "email:" + email.split("@")[0][:3]
-    return "other"
+        local = email.split("@", 1)[0]
+        local = normalize_text(local)
+        if local:
+            keys.add("email-local:" + local[:3])
+        keys.update("email-bigram:" + local[index:index + 2] for index in range(len(local) - 1))
+    return keys
+
+
+def build_blocking_pairs(records, fields):
+    groups = {}
+    for record_id, data in records:
+        for key in blocking_keys(data, fields):
+            groups.setdefault(key, []).append(record_id)
+
+    pairs = set()
+    for group in groups.values():
+        for index, left_id in enumerate(group):
+            for right_id in group[index + 1:]:
+                pairs.add(canonical_pair(left_id, right_id))
+    return pairs
+
+
+def evaluate_pairs(ground_truth_rows, predicted_pairs, blocking_pairs):
+    true_positive = false_positive = true_negative = false_negative = 0
+    labeled_duplicates = 0
+    covered_duplicates = 0
+
+    for row in ground_truth_rows:
+        pair = canonical_pair(row["left_record_id"], row["right_record_id"])
+        is_predicted = pair in predicted_pairs
+        is_duplicate = row["label"] == "duplicate"
+        if is_duplicate:
+            labeled_duplicates += 1
+            covered_duplicates += pair in blocking_pairs
+            if is_predicted:
+                true_positive += 1
+            else:
+                false_negative += 1
+        elif is_predicted:
+            false_positive += 1
+        else:
+            true_negative += 1
+
+    precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 0.0
+    recall = true_positive / labeled_duplicates if labeled_duplicates else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    candidate_recall = covered_duplicates / labeled_duplicates if labeled_duplicates else None
+    return {
+        "true_positive": true_positive,
+        "false_positive": false_positive,
+        "false_negative": false_negative,
+        "true_negative": true_negative,
+        "labeled_count": len(ground_truth_rows),
+        "precision": precision,
+        "recall": recall,
+        "f1_score": f1,
+        "candidate_recall": candidate_recall,
+    }
 
 
 def canonical_pair(left_id, right_id):
@@ -199,8 +315,15 @@ def dataset_detail(dataset_id):
     with get_db() as db:
         dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
         records = db.execute("SELECT * FROM records WHERE dataset_id = ? ORDER BY row_number", (dataset_id,)).fetchall()
-        candidate_count = db.execute("SELECT COUNT(*) AS count FROM candidates WHERE dataset_id = ?", (dataset_id,)).fetchone()["count"]
+        candidate_count = db.execute("""
+            SELECT COUNT(*) AS count FROM candidates
+            WHERE dataset_id = ? AND run_id IS (SELECT last_run_id FROM datasets WHERE id = ?)
+        """, (dataset_id, dataset_id)).fetchone()["count"]
         ground_truth_count = db.execute("SELECT COUNT(*) AS count FROM ground_truth WHERE dataset_id = ?", (dataset_id,)).fetchone()["count"]
+        latest_run = db.execute(
+            "SELECT field_mapping_json FROM experiment_runs WHERE dataset_id = ? ORDER BY id DESC LIMIT 1",
+            (dataset_id,),
+        ).fetchone()
 
     if not dataset:
         flash("Dataset not found.", "error")
@@ -209,6 +332,8 @@ def dataset_detail(dataset_id):
     first_data = json.loads(records[0]["data_json"])
     columns = list(first_data.keys())
     fields = infer_fields(columns)
+    if latest_run:
+        fields.update(json.loads(latest_run["field_mapping_json"]))
     preview = [json.loads(record["data_json"]) for record in records[:10]]
 
     return render_template("dataset.html", dataset=dataset, columns=columns, fields=fields,
@@ -218,13 +343,31 @@ def dataset_detail(dataset_id):
 
 @app.route("/dataset/<int:dataset_id>/detect", methods=["POST"])
 def detect(dataset_id):
-    threshold = float(request.form.get("threshold", 80))
+    try:
+        threshold = float(request.form.get("threshold", 80))
+    except (TypeError, ValueError):
+        flash("Threshold must be a number between 0 and 100.", "error")
+        return redirect(url_for("dataset_detail", dataset_id=dataset_id))
+    if not 0 <= threshold <= 100:
+        flash("Threshold must be between 0 and 100.", "error")
+        return redirect(url_for("dataset_detail", dataset_id=dataset_id))
+
     method = request.form.get("method", "hybrid")
+    if method not in ("exact", "normalized", "fuzzy", "hybrid"):
+        flash("Choose a valid matching method.", "error")
+        return redirect(url_for("dataset_detail", dataset_id=dataset_id))
 
     with get_db() as db:
-        db.execute("DELETE FROM candidates WHERE dataset_id = ?", (dataset_id,))
+        dataset = db.execute("SELECT id FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
         records = db.execute("SELECT * FROM records WHERE dataset_id = ? ORDER BY row_number", (dataset_id,)).fetchall()
+        ground_truth_rows = db.execute(
+            "SELECT left_record_id, right_record_id, label FROM ground_truth WHERE dataset_id = ?",
+            (dataset_id,),
+        ).fetchall()
 
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
     if not records:
         flash("No records available for matching.", "error")
         return redirect(url_for("dataset_detail", dataset_id=dataset_id))
@@ -233,40 +376,71 @@ def detect(dataset_id):
     fields = infer_fields(columns)
     for kind in ("name", "email", "phone", "address"):
         posted_column = request.form.get(f"{kind}_column")
-        fields[kind] = posted_column if posted_column in columns else None
+        if posted_column is not None:
+            fields[kind] = posted_column if posted_column in columns else None
 
-    groups = {}
-    for record in records:
-        data = json.loads(record["data_json"])
-        groups.setdefault(blocking_key(data, fields), []).append((record, data))
-
-    candidate_pairs = 0
     started = time.perf_counter()
+    data_by_id = {
+        record["id"]: (record, json.loads(record["data_json"]))
+        for record in records
+    }
+    blocking_pairs = build_blocking_pairs(
+        [(record_id, data) for record_id, (record, data) in data_by_id.items()],
+        fields,
+    )
+    candidate_values = []
+    predicted_pairs = set()
+
+    for left_id, right_id in sorted(blocking_pairs):
+        left_record, left_data = data_by_id[left_id]
+        right_record, right_data = data_by_id[right_id]
+        exact_score, normalized_score, fuzzy_score, hybrid_score = pair_scores(left_data, right_data, fields)
+        score_by_method = {
+            "exact": exact_score,
+            "normalized": normalized_score,
+            "fuzzy": fuzzy_score,
+            "hybrid": hybrid_score,
+        }
+        if score_by_method[method] >= threshold:
+            predicted_pairs.add((left_id, right_id))
+            candidate_values.append((
+                left_id, right_id, exact_score, normalized_score, fuzzy_score, hybrid_score,
+            ))
+
+    evaluation = evaluate_pairs(ground_truth_rows, predicted_pairs, blocking_pairs)
 
     with get_db() as db:
-        for group in groups.values():
-            for index, (left_record, left_data) in enumerate(group):
-                for right_record, right_data in group[index + 1:]:
-                    exact_score, normalized_score, fuzzy_score, hybrid_score = pair_scores(left_data, right_data, fields)
-                    score_by_method = {"exact": exact_score, "normalized": normalized_score,
-                                       "fuzzy": fuzzy_score, "hybrid": hybrid_score}
-                    if score_by_method[method] >= threshold:
-                        db.execute("""
-                            INSERT INTO candidates (
-                                dataset_id, left_record_id, right_record_id,
-                                exact_score, normalized_score, fuzzy_score, hybrid_score
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """, (dataset_id, left_record["id"], right_record["id"],
-                              exact_score, normalized_score, fuzzy_score, hybrid_score))
-                        candidate_pairs += 1
-
+        cursor = db.execute("""
+            INSERT INTO experiment_runs (
+                dataset_id, method, threshold, field_mapping_json, processing_time,
+                candidate_count, blocking_pair_count, labeled_count, true_positive,
+                false_positive, false_negative, true_negative, candidate_recall
+            ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            dataset_id, method, threshold, json.dumps(fields), len(candidate_values),
+            len(blocking_pairs), evaluation["labeled_count"], evaluation["true_positive"],
+            evaluation["false_positive"], evaluation["false_negative"],
+            evaluation["true_negative"], evaluation["candidate_recall"],
+        ))
+        run_id = cursor.lastrowid
+        db.executemany("""
+            INSERT INTO candidates (
+                dataset_id, left_record_id, right_record_id, run_id,
+                exact_score, normalized_score, fuzzy_score, hybrid_score
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, [
+            (dataset_id, left_id, right_id, run_id, exact_score, normalized_score, fuzzy_score, hybrid_score)
+            for left_id, right_id, exact_score, normalized_score, fuzzy_score, hybrid_score in candidate_values
+        ])
         elapsed = time.perf_counter() - started
+        db.execute("UPDATE experiment_runs SET processing_time = ? WHERE id = ?", (elapsed, run_id))
         db.execute("""
-            UPDATE datasets SET last_method = ?, last_threshold = ?, last_processing_time = ?
+            UPDATE datasets
+            SET last_method = ?, last_threshold = ?, last_processing_time = ?, last_run_id = ?
             WHERE id = ?
-        """, (method, threshold, elapsed, dataset_id))
+        """, (method, threshold, elapsed, run_id, dataset_id))
 
-    flash(f"Detected {candidate_pairs} candidate pairs in {elapsed:.4f} seconds.", "success")
+    flash(f"Detected {len(candidate_values)} candidate pairs in {elapsed:.4f} seconds.", "success")
     return redirect(url_for("candidates", dataset_id=dataset_id))
 
 
@@ -274,21 +448,36 @@ def detect(dataset_id):
 def candidates(dataset_id):
     with get_db() as db:
         dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
+        active_method = dataset["last_method"] if dataset and dataset["last_method"] else "hybrid"
+        active_run_id = dataset["last_run_id"] if dataset else None
         rows = db.execute("""
             SELECT c.*, l.row_number AS left_row, l.data_json AS left_data,
                    r.row_number AS right_row, r.data_json AS right_data
             FROM candidates c
             JOIN records l ON l.id = c.left_record_id
             JOIN records r ON r.id = c.right_record_id
-            WHERE c.dataset_id = ? ORDER BY c.hybrid_score DESC
-        """, (dataset_id,)).fetchall()
+            WHERE c.dataset_id = ? AND c.run_id IS ?
+            ORDER BY CASE ?
+                WHEN 'exact' THEN c.exact_score
+                WHEN 'normalized' THEN c.normalized_score
+                WHEN 'fuzzy' THEN c.fuzzy_score
+                ELSE c.hybrid_score
+            END DESC
+        """, (dataset_id, active_run_id, active_method)).fetchall()
+
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
 
     items = [{"id": row["id"], "left_row": row["left_row"], "right_row": row["right_row"],
               "left": json.loads(row["left_data"]), "right": json.loads(row["right_data"]),
               "exact_score": row["exact_score"], "normalized_score": row["normalized_score"],
               "fuzzy_score": row["fuzzy_score"], "hybrid_score": row["hybrid_score"],
+              "active_score": row[f"{active_method}_score"],
               "decision": row["decision"]} for row in rows]
-    return render_template("candidates.html", dataset=dataset, candidates=items)
+    return render_template(
+        "candidates.html", dataset=dataset, candidates=items, active_method=active_method,
+    )
 
 
 @app.route("/candidate/<int:candidate_id>/<decision>", methods=["POST"])
@@ -299,7 +488,14 @@ def review_candidate(candidate_id, decision):
         flash("Invalid decision.", "error")
         return redirect(url_for("index"))
     with get_db() as db:
-        row = db.execute("SELECT dataset_id FROM candidates WHERE id = ?", (candidate_id,)).fetchone()
+        row = db.execute(
+            "SELECT dataset_id FROM candidates WHERE id = ?", (candidate_id,)
+        ).fetchone()
+        if not row:
+            if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+                return jsonify({"success": False, "error": "Candidate not found."}), 404
+            flash("Candidate not found.", "error")
+            return redirect(url_for("index"))
         db.execute("UPDATE candidates SET decision = ? WHERE id = ?", (decision, candidate_id))
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return jsonify({"success": True, "decision": decision, "candidate_id": candidate_id})
@@ -308,37 +504,61 @@ def review_candidate(candidate_id, decision):
 
 @app.route("/dataset/<int:dataset_id>/ground-truth")
 def ground_truth(dataset_id):
-    offset = max(int(request.args.get("offset", 0)), 0)
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except ValueError:
+        offset = 0
     limit = 50
 
     with get_db() as db:
         dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
-        records = db.execute("SELECT * FROM records WHERE dataset_id = ? ORDER BY row_number", (dataset_id,)).fetchall()
-        existing = db.execute("SELECT * FROM ground_truth WHERE dataset_id = ?", (dataset_id,)).fetchall()
+        record_count = db.execute(
+            "SELECT COUNT(*) AS count FROM records WHERE dataset_id = ?", (dataset_id,)
+        ).fetchone()["count"]
+        page = db.execute("""
+            SELECT l.id AS left_id, l.row_number AS left_row, l.data_json AS left_data,
+                   r.id AS right_id, r.row_number AS right_row, r.data_json AS right_data,
+                   g.label
+            FROM records l
+            JOIN records r ON r.dataset_id = l.dataset_id AND r.row_number > l.row_number
+            LEFT JOIN ground_truth g
+              ON g.dataset_id = l.dataset_id
+             AND g.left_record_id = MIN(l.id, r.id)
+             AND g.right_record_id = MAX(l.id, r.id)
+            WHERE l.dataset_id = ?
+            ORDER BY l.row_number, r.row_number
+            LIMIT ? OFFSET ?
+        """, (dataset_id, limit, offset)).fetchall()
+        labeled_count = db.execute(
+            "SELECT COUNT(*) AS count FROM ground_truth WHERE dataset_id = ?", (dataset_id,)
+        ).fetchone()["count"]
 
-    labels = {canonical_pair(row["left_record_id"], row["right_record_id"]): row["label"] for row in existing}
-    all_pairs = [(records[i], records[j]) for i in range(len(records)) for j in range(i + 1, len(records))]
-    total_pairs = len(all_pairs)
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
 
-    items = []
-    for left_record, right_record in all_pairs[offset:offset + limit]:
-        pair = canonical_pair(left_record["id"], right_record["id"])
-        items.append({
-            "left_id": left_record["id"], "right_id": right_record["id"],
-            "left_row": left_record["row_number"], "right_row": right_record["row_number"],
-            "left": json.loads(left_record["data_json"]), "right": json.loads(right_record["data_json"]),
-            "label": labels.get(pair),
-        })
-
-    return render_template("ground_truth.html", dataset=dataset, items=items, offset=offset,
-                           limit=limit, total_pairs=total_pairs, labeled_count=len(labels))
+    total_pairs = record_count * (record_count - 1) // 2
+    items = [{
+        "left_id": row["left_id"], "right_id": row["right_id"],
+        "left_row": row["left_row"], "right_row": row["right_row"],
+        "left": json.loads(row["left_data"]), "right": json.loads(row["right_data"]),
+        "label": row["label"],
+    } for row in page]
+    return render_template(
+        "ground_truth.html", dataset=dataset, items=items, offset=offset,
+        limit=limit, total_pairs=total_pairs, labeled_count=labeled_count,
+    )
 
 
 @app.route("/dataset/<int:dataset_id>/ground-truth", methods=["POST"])
 def save_ground_truth(dataset_id):
-    left_id = int(request.form["left_id"])
-    right_id = int(request.form["right_id"])
-    label = request.form["label"]
+    try:
+        left_id = int(request.form["left_id"])
+        right_id = int(request.form["right_id"])
+    except (KeyError, ValueError):
+        flash("Select a valid pair of records.", "error")
+        return redirect(url_for("ground_truth", dataset_id=dataset_id))
+    label = request.form.get("label", "")
     if label not in ("duplicate", "not_duplicate"):
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify({"success": False, "error": "Invalid ground-truth label."}), 400
@@ -347,6 +567,13 @@ def save_ground_truth(dataset_id):
 
     left_id, right_id = canonical_pair(left_id, right_id)
     with get_db() as db:
+        matching_records = db.execute("""
+            SELECT COUNT(*) AS count FROM records
+            WHERE dataset_id = ? AND id IN (?, ?)
+        """, (dataset_id, left_id, right_id)).fetchone()["count"]
+        if left_id == right_id or matching_records != 2:
+            flash("The selected records do not belong to this dataset.", "error")
+            return redirect(url_for("ground_truth", dataset_id=dataset_id))
         db.execute("""
             INSERT INTO ground_truth (dataset_id, left_record_id, right_record_id, label)
             VALUES (?, ?, ?, ?)
@@ -363,32 +590,117 @@ def save_ground_truth(dataset_id):
 def metrics(dataset_id):
     with get_db() as db:
         dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
-        ground_truth_rows = db.execute("SELECT * FROM ground_truth WHERE dataset_id = ?", (dataset_id,)).fetchall()
-        candidate_rows = db.execute("SELECT left_record_id, right_record_id FROM candidates WHERE dataset_id = ?", (dataset_id,)).fetchall()
+        run = db.execute(
+            "SELECT * FROM experiment_runs WHERE dataset_id = ? ORDER BY id DESC LIMIT 1",
+            (dataset_id,),
+        ).fetchone()
+        labeled_count = db.execute(
+            "SELECT COUNT(*) AS count FROM ground_truth WHERE dataset_id = ?", (dataset_id,)
+        ).fetchone()["count"]
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
 
-    predicted = {canonical_pair(row["left_record_id"], row["right_record_id"]) for row in candidate_rows}
-    true_positive = false_positive = true_negative = false_negative = 0
+    evaluation = {
+        "precision": 0.0, "recall": 0.0, "f1_score": 0.0,
+        "true_positive": 0, "false_positive": 0, "false_negative": 0,
+        "true_negative": 0, "labeled_count": labeled_count,
+        "candidate_recall": None,
+    }
+    if run:
+        evaluation.update({
+            "precision": _metric(run, "true_positive", "false_positive"),
+            "recall": _metric(run, "true_positive", "false_negative", denominator_is_positives=True),
+            "true_positive": run["true_positive"],
+            "false_positive": run["false_positive"],
+            "false_negative": run["false_negative"],
+            "true_negative": run["true_negative"],
+            "labeled_count": run["labeled_count"],
+            "candidate_recall": run["candidate_recall"],
+        })
+        precision, recall = evaluation["precision"], evaluation["recall"]
+        evaluation["f1_score"] = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
-    for row in ground_truth_rows:
-        pair = canonical_pair(row["left_record_id"], row["right_record_id"])
-        is_predicted = pair in predicted
-        if row["label"] == "duplicate" and is_predicted:
-            true_positive += 1
-        elif row["label"] != "duplicate" and is_predicted:
-            false_positive += 1
-        elif row["label"] == "duplicate" and not is_predicted:
-            false_negative += 1
-        else:
-            true_negative += 1
+    return render_template(
+        "metrics.html", dataset=dataset, run=run, evaluation=evaluation,
+        candidate_count=run["candidate_count"] if run else 0,
+    )
 
-    precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 0.0
-    recall = true_positive / (true_positive + false_negative) if true_positive + false_negative else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
-    return render_template("metrics.html", dataset=dataset, precision=precision, recall=recall, f1=f1,
-                           true_positive=true_positive, false_positive=false_positive,
-                           false_negative=false_negative, true_negative=true_negative,
-                           labeled_count=len(ground_truth_rows), candidate_count=len(predicted))
+def _metric(run, numerator_key, other_key, denominator_is_positives=False):
+    denominator = run[numerator_key] + run[other_key]
+    if denominator_is_positives:
+        denominator = run["true_positive"] + run["false_negative"]
+    return run[numerator_key] / denominator if denominator else 0.0
+
+
+@app.route("/dataset/<int:dataset_id>/experiments")
+def experiments(dataset_id):
+    with get_db() as db:
+        dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
+        runs = db.execute(
+            "SELECT * FROM experiment_runs WHERE dataset_id = ? ORDER BY id DESC",
+            (dataset_id,),
+        ).fetchall()
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
+
+    items = []
+    for run in runs:
+        run_data = dict(run)
+        field_mapping = json.loads(run["field_mapping_json"])
+        run_data["field_mapping_label"] = ", ".join(
+            f"{kind}: {column}" for kind, column in field_mapping.items() if column
+        ) or "No fields selected"
+        precision = _metric(run, "true_positive", "false_positive")
+        recall = _metric(run, "true_positive", "false_negative", denominator_is_positives=True)
+        run_data["precision"] = precision
+        run_data["recall"] = recall
+        run_data["f1_score"] = (
+            2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        )
+        items.append(run_data)
+    return render_template("experiments.html", dataset=dataset, runs=items)
+
+
+@app.route("/dataset/<int:dataset_id>/experiments.csv")
+def export_experiments(dataset_id):
+    with get_db() as db:
+        dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
+        runs = db.execute(
+            "SELECT * FROM experiment_runs WHERE dataset_id = ? ORDER BY id",
+            (dataset_id,),
+        ).fetchall()
+    if not dataset:
+        flash("Dataset not found.", "error")
+        return redirect(url_for("index"))
+
+    rows = []
+    for run in runs:
+        precision = _metric(run, "true_positive", "false_positive")
+        recall = _metric(run, "true_positive", "false_negative", denominator_is_positives=True)
+        rows.append({
+            "run_id": run["id"], "created_at": run["created_at"],
+            "method": run["method"], "threshold": run["threshold"],
+            "candidate_count": run["candidate_count"],
+            "blocking_pair_count": run["blocking_pair_count"],
+            "candidate_recall": run["candidate_recall"],
+            "labeled_count": run["labeled_count"],
+            "precision": precision, "recall": recall,
+            "f1_score": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
+            "true_positive": run["true_positive"], "false_positive": run["false_positive"],
+            "false_negative": run["false_negative"], "true_negative": run["true_negative"],
+            "processing_time": run["processing_time"],
+            "field_mapping": run["field_mapping_json"],
+        })
+    output = io.StringIO()
+    pd.DataFrame(rows).to_csv(output, index=False)
+    output.seek(0)
+    return send_file(
+        io.BytesIO(output.getvalue().encode("utf-8-sig")), mimetype="text/csv",
+        as_attachment=True, download_name=f"experiments_{Path(dataset['original_filename']).stem}.csv",
+    )
 
 
 @app.route("/dataset/<int:dataset_id>/export")
@@ -396,7 +708,12 @@ def export_cleaned(dataset_id):
     with get_db() as db:
         dataset = db.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,)).fetchone()
         records = db.execute("SELECT * FROM records WHERE dataset_id = ? ORDER BY row_number", (dataset_id,)).fetchall()
-        duplicates = db.execute("SELECT left_record_id, right_record_id FROM candidates WHERE dataset_id = ? AND decision = 'duplicate'", (dataset_id,)).fetchall()
+        duplicates = db.execute("""
+            SELECT left_record_id, right_record_id FROM candidates
+            WHERE dataset_id = ? AND run_id IS
+                (SELECT last_run_id FROM datasets WHERE id = ?)
+              AND decision = 'duplicate'
+        """, (dataset_id, dataset_id)).fetchall()
 
     parent = {record["id"]: record["id"] for record in records}
 
@@ -428,5 +745,7 @@ def export_cleaned(dataset_id):
 
 
 if __name__ == "__main__":
+    if not app.config["SECRET_KEY"]:
+        raise RuntimeError("Set the SECRET_KEY environment variable before starting the app.")
     init_db()
-    app.run(debug=True)
+    app.run(debug=False)

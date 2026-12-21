@@ -24,8 +24,8 @@
         </div>
 
         <div class="score-panel">
-            <span class="hybrid-score">{{ item.hybrid_score|round(1) }}%</span>
-            <small>hybrid similarity</small>
+            <span class="hybrid-score">{{ item.active_score|round(1) }}%</span>
+            <small>{{ active_method|title }} score</small>
             <div class="mini-scores">
                 <span>Exact {{ item.exact_score|round(0) }}%</span>
                 <span>Norm. {{ item.normalized_score|round(0) }}%</span>

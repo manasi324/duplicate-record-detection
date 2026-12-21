@@ -10,6 +10,7 @@
     <div class="actions">
         <a class="button secondary" href="{{ url_for('ground_truth', dataset_id=dataset.id) }}">Label ground truth</a>
         <a class="button" href="{{ url_for('metrics', dataset_id=dataset.id) }}">View metrics</a>
+        <a class="button secondary" href="{{ url_for('experiments', dataset_id=dataset.id) }}">Experiment history</a>
     </div>
 </div>
 
@@ -18,29 +19,31 @@
         <p class="eyebrow">Matching setup</p>
         <h2>Run duplicate detection</h2>
         <form class="config-form" action="{{ url_for('detect', dataset_id=dataset.id) }}" method="post">
-            <label>Matching method
-                <select name="method">
-                    <option value="hybrid" {{ 'selected' if dataset.last_method == 'hybrid' else '' }}>Hybrid weighted similarity</option>
-                    <option value="exact" {{ 'selected' if dataset.last_method == 'exact' else '' }}>Exact matching</option>
-                    <option value="normalized" {{ 'selected' if dataset.last_method == 'normalized' else '' }}>Normalized matching</option>
-                    <option value="fuzzy" {{ 'selected' if dataset.last_method == 'fuzzy' else '' }}>Fuzzy matching</option>
-                </select>
-            </label>
-            <label>Threshold
-                <input type="number" name="threshold" min="0" max="100" step="1" value="{{ dataset.last_threshold or 80 }}" required>
-            </label>
+            <div class="field-grid">
+                <label>Matching method
+                    <select name="method">
+                        <option value="hybrid" {{ 'selected' if dataset.last_method == 'hybrid' else '' }}>Hybrid weighted similarity</option>
+                        <option value="exact" {{ 'selected' if dataset.last_method == 'exact' else '' }}>Exact matching</option>
+                        <option value="normalized" {{ 'selected' if dataset.last_method == 'normalized' else '' }}>Normalized matching</option>
+                        <option value="fuzzy" {{ 'selected' if dataset.last_method == 'fuzzy' else '' }}>Fuzzy matching</option>
+                    </select>
+                </label>
+                <label>Threshold
+                    <input type="number" name="threshold" min="0" max="100" step="1" value="{{ dataset.last_threshold or 80 }}" required>
+                </label>
+                {% for kind, selected_column in fields.items() %}
+                <label>{{ kind|title }} column
+                    <select name="{{ kind }}_column">
+                        <option value="">Do not use</option>
+                        {% for column in columns %}
+                        <option value="{{ column }}" {{ 'selected' if selected_column == column else '' }}>{{ column }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                {% endfor %}
+            </div>
             <button type="submit">Run detection →</button>
         </form>
-    </article>
-
-    <article class="card">
-        <p class="eyebrow">Detected fields</p>
-        <h2>Column mapping</h2>
-        <div class="field-grid">
-            {% for kind, column in fields.items() %}
-            <label>{{ kind|title }}<input type="text" value="{{ column or 'Not detected' }}" readonly></label>
-            {% endfor %}
-        </div>
     </article>
 
     <article class="card dataset-preview-table">
